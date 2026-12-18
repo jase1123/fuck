@@ -1,0 +1,937 @@
+--[[
+    PS99 Visual Overlay
+    Version: 1.0.0
+    Intended for: Roblox Studio LocalScript
+    Place in: StarterPlayer > StarterPlayerScripts
+
+    This is a local visual simulator. It does not modify PS99 or any
+    server-owned inventory, currency, mailbox, trade, or gifting data.
+]]
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local old = playerGui:FindFirstChild("PS99VisualOverlay")
+if old then old:Destroy() end
+
+local C = {
+    white = Color3.fromRGB(255, 255, 255),
+    ink = Color3.fromRGB(35, 39, 48),
+    muted = Color3.fromRGB(120, 128, 140),
+    line = Color3.fromRGB(205, 211, 220),
+    panel = Color3.fromRGB(247, 249, 252),
+    blue = Color3.fromRGB(53, 174, 230),
+    cyan = Color3.fromRGB(77, 218, 225),
+    pink = Color3.fromRGB(255, 76, 135),
+    green = Color3.fromRGB(89, 205, 103),
+    yellow = Color3.fromRGB(255, 205, 61),
+    purple = Color3.fromRGB(161, 111, 239),
+    red = Color3.fromRGB(237, 67, 83),
+    dark = Color3.fromRGB(42, 48, 58),
+}
+
+local catalog = {
+    {name="Huge Cat", rarity="Exclusive", color=Color3.fromRGB(255,170,198), variant="Normal"},
+    {name="Huge Dog", rarity="Exclusive", color=Color3.fromRGB(190,170,255), variant="Normal"},
+    {name="Huge Dragon", rarity="Exclusive", color=Color3.fromRGB(255,135,105), variant="Normal"},
+    {name="Titanic Cat", rarity="Titanic", color=Color3.fromRGB(255,218,125), variant="Normal"},
+    {name="Rainbow Unicorn", rarity="Legendary", color=Color3.fromRGB(194,137,255), variant="Rainbow"},
+    {name="Golden Axolotl", rarity="Mythical", color=Color3.fromRGB(255,205,93), variant="Golden"},
+    {name="Crystal Fox", rarity="Mythical", color=Color3.fromRGB(105,205,255), variant="Normal"},
+    {name="Shadow Wolf", rarity="Legendary", color=Color3.fromRGB(130,130,180), variant="Dark"},
+    {name="Rainbow Bunny", rarity="Rare", color=Color3.fromRGB(255,150,220), variant="Rainbow"},
+    {name="Golden Bear", rarity="Epic", color=Color3.fromRGB(255,190,95), variant="Golden"},
+    {name="Huge Penguin", rarity="Exclusive", color=Color3.fromRGB(130,205,255), variant="Normal"},
+    {name="Huge Reindeer", rarity="Exclusive", color=Color3.fromRGB(170,225,170), variant="Normal"},
+}
+
+local pets = {}
+local gifts = {}
+local fakeDiamonds = 404000
+local activePage = "Inventory"
+local searchQuery = ""
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "PS99VisualOverlay"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = false
+gui.DisplayOrder = 999
+gui.Parent = playerGui
+
+local function make(class, props, parent)
+    local obj = Instance.new(class)
+    for k, v in pairs(props or {}) do
+        obj[k] = v
+    end
+    obj.Parent = parent
+    return obj
+end
+
+local function round(obj, radius)
+    make("UICorner", {
+        CornerRadius = UDim.new(0, radius or 10)
+    }, obj)
+end
+
+local function outline(obj, color, thickness)
+    make("UIStroke", {
+        Color = color or C.line,
+        Thickness = thickness or 1,
+        Transparency = 0.12
+    }, obj)
+end
+
+local function text(parent, value, size, pos, fontSize, color, align)
+    return make("TextLabel", {
+        BackgroundTransparency = 1,
+        Size = size,
+        Position = pos,
+        Font = Enum.Font.GothamBold,
+        Text = value,
+        TextSize = fontSize or 14,
+        TextColor3 = color or C.ink,
+        TextXAlignment = align or Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        TextWrapped = true,
+    }, parent)
+end
+
+local function btn(parent, value, size, pos, color, callback)
+    local b = make("TextButton", {
+        Size = size,
+        Position = pos,
+        BackgroundColor3 = color or C.blue,
+        BorderSizePixel = 0,
+        Text = value,
+        TextColor3 = C.white,
+        TextSize = 13,
+        Font = Enum.Font.GothamBold,
+        AutoButtonColor = true,
+    }, parent)
+
+    round(b, 8)
+
+    if callback then
+        b.MouseButton1Click:Connect(callback)
+    end
+
+    return b
+end
+
+local function input(parent, placeholder, size, pos, default)
+    local box = make("TextBox", {
+        Size = size,
+        Position = pos,
+        BackgroundColor3 = C.white,
+        BorderSizePixel = 0,
+        Text = default or "",
+        PlaceholderText = placeholder,
+        PlaceholderColor3 = C.muted,
+        TextColor3 = C.ink,
+        TextSize = 13,
+        Font = Enum.Font.Gotham,
+        ClearTextOnFocus = false,
+    }, parent)
+
+    round(box, 8)
+    outline(box, C.line, 1)
+
+    return box
+end
+
+local main = make("Frame", {
+    Name = "OverlayWindow",
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5),
+    Size = UDim2.fromOffset(790, 520),
+    BackgroundColor3 = C.white,
+    BorderSizePixel = 0,
+    Visible = true,
+}, gui)
+
+round(main, 17)
+outline(main, C.dark, 2)
+
+local scale = make("UIScale", {
+    Scale = 1
+}, main)
+
+local function resize()
+    local camera = workspace.CurrentCamera
+
+    if camera then
+        local v = camera.ViewportSize
+        scale.Scale = math.clamp(
+            math.min(v.X / 850, v.Y / 590),
+            0.55,
+            1
+        )
+    end
+end
+
+resize()
+
+if workspace.CurrentCamera then
+    workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(resize)
+end
+
+local header = make("Frame", {
+    Size = UDim2.new(1, 0, 0, 55),
+    BackgroundColor3 = C.white,
+    BorderSizePixel = 0,
+}, main)
+
+round(header, 16)
+
+text(
+    header,
+    "🎒  Inventory!",
+    UDim2.fromOffset(190, 42),
+    UDim2.fromOffset(18, 5),
+    23,
+    C.ink
+)
+
+local headerPill = make("Frame", {
+    AnchorPoint = Vector2.new(0.5, 0),
+    Position = UDim2.new(0.5, 0, 0, 9),
+    Size = UDim2.fromOffset(180, 34),
+    BackgroundColor3 = Color3.fromRGB(237, 247, 255),
+    BorderSizePixel = 0,
+}, header)
+
+round(headerPill, 16)
+outline(headerPill, C.line, 1)
+
+local diamondHeader = text(
+    headerPill,
+    "💎  404k",
+    UDim2.fromScale(1, 1),
+    UDim2.fromOffset(0, 0),
+    15,
+    C.ink,
+    Enum.TextXAlignment.Center
+)
+
+local close = btn(
+    header,
+    "X",
+    UDim2.fromOffset(38, 35),
+    UDim2.new(1, -50, 0, 9),
+    C.red,
+    function()
+        main.Visible = false
+    end
+)
+
+close.TextSize = 17
+
+local sidebar = make("Frame", {
+    Position = UDim2.fromOffset(10, 65),
+    Size = UDim2.fromOffset(145, 440),
+    BackgroundColor3 = Color3.fromRGB(242, 245, 249),
+    BorderSizePixel = 0,
+}, main)
+
+round(sidebar, 12)
+
+local content = make("Frame", {
+    Position = UDim2.fromOffset(165, 65),
+    Size = UDim2.new(1, -175, 1, -75),
+    BackgroundTransparency = 1,
+}, main)
+
+local pages = {}
+local nav = {}
+
+local status = text(
+    sidebar,
+    "LOCAL VISUALS ONLY",
+    UDim2.new(1, -16, 0, 28),
+    UDim2.new(0, 8, 1, -36),
+    9,
+    C.green,
+    Enum.TextXAlignment.Center
+)
+
+local function page(name)
+    local p = make("Frame", {
+        Name = name,
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Visible = false,
+    }, content)
+
+    pages[name] = p
+    return p
+end
+
+local inventoryPage = page("Inventory")
+local petsPage = page("Pets")
+local tradePage = page("Trade")
+local giftsPage = page("Gifts")
+local diamondsPage = page("Diamonds")
+
+local function show(name)
+    activePage = name
+
+    for n, p in pairs(pages) do
+        p.Visible = (n == name)
+    end
+
+    for n, b in pairs(nav) do
+        b.BackgroundColor3 =
+            n == name and C.blue or Color3.fromRGB(224, 231, 239)
+
+        b.TextColor3 = n == name and C.white or C.ink
+    end
+end
+
+local navItems = {
+    {"Inventory", "🎒  Inventory"},
+    {"Pets", "🐾  Add Pets"},
+    {"Trade", "🔄  Trade Preview"},
+    {"Gifts", "🎁  Gifts"},
+    {"Diamonds", "💎  Diamonds"},
+}
+
+for i, item in ipairs(navItems) do
+    local name, caption = item[1], item[2]
+
+    nav[name] = btn(
+        sidebar,
+        caption,
+        UDim2.new(1, -16, 0, 39),
+        UDim2.fromOffset(8, 12 + (i - 1) * 48),
+        Color3.fromRGB(224, 231, 239),
+        function()
+            show(name)
+        end
+    )
+
+    nav[name].TextColor3 = C.ink
+    nav[name].TextXAlignment = Enum.TextXAlignment.Left
+end
+
+local function pageTitle(parent, title, subtitle)
+    text(
+        parent,
+        title,
+        UDim2.new(1, 0, 0, 34),
+        UDim2.fromOffset(0, 0),
+        22,
+        C.ink
+    )
+
+    if subtitle then
+        text(
+            parent,
+            subtitle,
+            UDim2.new(1, 0, 0, 25),
+            UDim2.fromOffset(0, 33),
+            11,
+            C.muted
+        )
+    end
+end
+
+-- Inventory page
+
+pageTitle(
+    inventoryPage,
+    "Your Team",
+    "Locally displayed pets. These are not real game inventory items."
+)
+
+local inventoryCount = text(
+    inventoryPage,
+    "0 / 45",
+    UDim2.fromOffset(100, 28),
+    UDim2.new(1, -105, 0, 4),
+    15,
+    C.blue,
+    Enum.TextXAlignment.Right
+)
+
+local invSearch = input(
+    inventoryPage,
+    "Search inventory",
+    UDim2.new(1, 0, 0, 34),
+    UDim2.fromOffset(0, 65)
+)
+
+local invScroll = make("ScrollingFrame", {
+    Position = UDim2.fromOffset(0, 108),
+    Size = UDim2.new(1, 0, 1, -112),
+    BackgroundColor3 = Color3.fromRGB(250, 251, 253),
+    BorderSizePixel = 0,
+    ScrollBarThickness = 5,
+    CanvasSize = UDim2.new(0, 0, 0, 0),
+}, inventoryPage)
+
+round(invScroll, 10)
+outline(invScroll, C.line, 1)
+
+local invGrid = make("UIGridLayout", {
+    CellSize = UDim2.fromOffset(105, 104),
+    CellPadding = UDim2.fromOffset(8, 8),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+}, invScroll)
+
+local function clearCards(scroller)
+    for _, child in ipairs(scroller:GetChildren()) do
+        if child:IsA("Frame") then
+            child:Destroy()
+        end
+    end
+end
+
+local function petCard(parent, pet, index, removeCallback)
+    local card = make("Frame", {
+        BackgroundColor3 = C.white,
+        BorderSizePixel = 0,
+        LayoutOrder = index or 1,
+    }, parent)
+
+    round(card, 9)
+    outline(card, pet.color or C.blue, 1.5)
+
+    local icon = make("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.new(0.5, 0, 0, 8),
+        Size = UDim2.fromOffset(42, 42),
+        BackgroundColor3 = pet.color or C.blue,
+        BorderSizePixel = 0,
+    }, card)
+
+    round(icon, 13)
+
+    text(
+        icon,
+        "★",
+        UDim2.fromScale(1, 1),
+        UDim2.fromOffset(0, 0),
+        21,
+        C.white,
+        Enum.TextXAlignment.Center
+    )
+
+    text(
+        card,
+        pet.name,
+        UDim2.new(1, -6, 0, 23),
+        UDim2.new(0, 3, 0, 52),
+        10,
+        C.ink,
+        Enum.TextXAlignment.Center
+    )
+
+    text(
+        card,
+        pet.rarity .. " • " .. pet.variant,
+        UDim2.new(1, -6, 0, 16),
+        UDim2.new(0, 3, 0, 73),
+        8,
+        C.muted,
+        Enum.TextXAlignment.Center
+    )
+
+    if removeCallback then
+        local x = btn(
+            card,
+            "×",
+            UDim2.fromOffset(19, 19),
+            UDim2.new(1, -22, 0, 3),
+            C.red,
+            removeCallback
+        )
+
+        x.TextSize = 13
+    end
+end
+
+local function renderInventory()
+    clearCards(invScroll)
+
+    local shown = 0
+    local q = string.lower(invSearch.Text)
+
+    for i, pet in ipairs(pets) do
+        if q == "" or string.find(string.lower(pet.name), q, 1, true) then
+            shown += 1
+
+            petCard(invScroll, pet, shown, function()
+                table.remove(pets, i)
+                renderInventory()
+                status.Text = "PET REMOVED"
+            end)
+        end
+    end
+
+    inventoryCount.Text = tostring(#pets) .. " / 45"
+
+    task.defer(function()
+        invScroll.CanvasSize = UDim2.fromOffset(
+            0,
+            invGrid.AbsoluteContentSize.Y + 12
+        )
+    end)
+end
+
+invSearch:GetPropertyChangedSignal("Text"):Connect(renderInventory)
+
+-- Pet picker page
+
+pageTitle(
+    petsPage,
+    "Pet Spawner",
+    "Choose a sample pet to add to your local visual inventory."
+)
+
+local petSearch = input(
+    petsPage,
+    "Search pet catalog",
+    UDim2.new(1, 0, 0, 34),
+    UDim2.fromOffset(0, 65)
+)
+
+local petScroll = make("ScrollingFrame", {
+    Position = UDim2.fromOffset(0, 108),
+    Size = UDim2.new(1, 0, 1, -112),
+    BackgroundColor3 = Color3.fromRGB(250, 251, 253),
+    BorderSizePixel = 0,
+    ScrollBarThickness = 5,
+    CanvasSize = UDim2.new(0, 0, 0, 0),
+}, petsPage)
+
+round(petScroll, 10)
+outline(petScroll, C.line, 1)
+
+local petGrid = make("UIGridLayout", {
+    CellSize = UDim2.fromOffset(175, 80),
+    CellPadding = UDim2.fromOffset(8, 8),
+}, petScroll)
+
+local function renderCatalog()
+    clearCards(petScroll)
+
+    local shown = 0
+    local q = string.lower(petSearch.Text)
+
+    for _, pet in ipairs(catalog) do
+        if q == "" or string.find(string.lower(pet.name), q, 1, true) then
+            shown += 1
+
+            local card = make("Frame", {
+                BackgroundColor3 = C.white,
+                BorderSizePixel = 0,
+                LayoutOrder = shown,
+            }, petScroll)
+
+            round(card, 9)
+            outline(card, pet.color, 1)
+
+            local icon = make("Frame", {
+                Position = UDim2.fromOffset(8, 9),
+                Size = UDim2.fromOffset(38, 38),
+                BackgroundColor3 = pet.color,
+                BorderSizePixel = 0,
+            }, card)
+
+            round(icon, 12)
+
+            text(
+                card,
+                pet.name,
+                UDim2.new(1, -58, 0, 22),
+                UDim2.fromOffset(53, 5),
+                11,
+                C.ink
+            )
+
+            text(
+                card,
+                pet.rarity .. " • " .. pet.variant,
+                UDim2.new(1, -58, 0, 18),
+                UDim2.fromOffset(53, 26),
+                9,
+                C.muted
+            )
+
+            btn(
+                card,
+                "ADD",
+                UDim2.new(1, -16, 0, 23),
+                UDim2.fromOffset(8, 52),
+                C.green,
+                function()
+                    table.insert(pets, {
+                        name = pet.name,
+                        rarity = pet.rarity,
+                        color = pet.color,
+                        variant = pet.variant
+                    })
+
+                    renderInventory()
+                    status.Text = "VISUAL PET ADDED"
+                end
+            )
+        end
+    end
+
+    task.defer(function()
+        petScroll.CanvasSize = UDim2.fromOffset(
+            0,
+            petGrid.AbsoluteContentSize.Y + 12
+        )
+    end)
+end
+
+petSearch:GetPropertyChangedSignal("Text"):Connect(renderCatalog)
+
+-- Trade preview page
+
+pageTitle(
+    tradePage,
+    "Trade Preview",
+    "A mock trade layout. Nothing is sent to another player."
+)
+
+local tradePanel = make("Frame", {
+    Position = UDim2.fromOffset(0, 65),
+    Size = UDim2.new(1, 0, 0, 275),
+    BackgroundColor3 = Color3.fromRGB(250, 251, 253),
+    BorderSizePixel = 0,
+}, tradePage)
+
+round(tradePanel, 12)
+outline(tradePanel, C.line, 1)
+
+text(
+    tradePanel,
+    "YOUR OFFER",
+    UDim2.new(0.5, -15, 0, 28),
+    UDim2.fromOffset(14, 8),
+    13,
+    C.pink
+)
+
+text(
+    tradePanel,
+    "DEMO PLAYER",
+    UDim2.new(0.5, -15, 0, 28),
+    UDim2.new(0.5, 5, 0, 8),
+    13,
+    C.purple
+)
+
+local yourOffer = text(
+    tradePanel,
+    "No pets added yet",
+    UDim2.new(0.5, -20, 1, -52),
+    UDim2.fromOffset(14, 38),
+    12,
+    C.ink
+)
+
+yourOffer.TextYAlignment = Enum.TextYAlignment.Top
+
+local demoOffer = text(
+    tradePanel,
+    "Huge Cat\nRainbow Unicorn\nGolden Axolotl",
+    UDim2.new(0.5, -20, 1, -52),
+    UDim2.new(0.5, 5, 0, 38),
+    12,
+    C.ink
+)
+
+demoOffer.TextYAlignment = Enum.TextYAlignment.Top
+
+local function refreshTrade()
+    local lines = {}
+
+    for i, pet in ipairs(pets) do
+        if i > 12 then
+            break
+        end
+
+        table.insert(lines, "★ " .. pet.name)
+    end
+
+    yourOffer.Text =
+        #lines > 0 and table.concat(lines, "\n") or "No pets added yet"
+end
+
+btn(
+    tradePage,
+    "Refresh Preview",
+    UDim2.fromOffset(150, 38),
+    UDim2.fromOffset(0, 355),
+    C.blue,
+    refreshTrade
+)
+
+btn(
+    tradePage,
+    "Clear Demo Offer",
+    UDim2.fromOffset(150, 38),
+    UDim2.fromOffset(162, 355),
+    C.red,
+    function()
+        demoOffer.Text = "No demo items"
+    end
+)
+
+-- Gifts page
+
+pageTitle(
+    giftsPage,
+    "Gift Preview",
+    "Create gift cards that appear only in this local overlay."
+)
+
+local giftName = input(
+    giftsPage,
+    "Gift name (e.g. Huge Cat Gift)",
+    UDim2.new(1, 0, 0, 38),
+    UDim2.fromOffset(0, 65)
+)
+
+local giftRecipient = input(
+    giftsPage,
+    "Recipient label (optional)",
+    UDim2.new(1, 0, 0, 38),
+    UDim2.fromOffset(0, 112)
+)
+
+local giftList = make("ScrollingFrame", {
+    Position = UDim2.fromOffset(0, 205),
+    Size = UDim2.new(1, 0, 1, -210),
+    BackgroundColor3 = Color3.fromRGB(250, 251, 253),
+    BorderSizePixel = 0,
+    ScrollBarThickness = 5,
+    CanvasSize = UDim2.new(0, 0, 0, 0),
+}, giftsPage)
+
+round(giftList, 10)
+outline(giftList, C.line, 1)
+
+local giftLayout = make("UIListLayout", {
+    Padding = UDim.new(0, 7),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+}, giftList)
+
+local function renderGifts()
+    clearCards(giftList)
+
+    for i, gift in ipairs(gifts) do
+        local row = make("Frame", {
+            Size = UDim2.new(1, -8, 0, 54),
+            BackgroundColor3 = C.white,
+            BorderSizePixel = 0,
+            LayoutOrder = i,
+        }, giftList)
+
+        round(row, 8)
+        outline(row, C.line, 1)
+
+        text(
+            row,
+            "🎁  " .. gift.name,
+            UDim2.new(0.65, 0, 1, 0),
+            UDim2.fromOffset(10, 0),
+            12,
+            C.ink
+        )
+
+        text(
+            row,
+            "To: " .. gift.recipient,
+            UDim2.new(0.25, 0, 1, 0),
+            UDim2.new(0.68, 0, 0, 0),
+            10,
+            C.muted
+        )
+
+        btn(
+            row,
+            "×",
+            UDim2.fromOffset(27, 28),
+            UDim2.new(1, -34, 0.5, -14),
+            C.red,
+            function()
+                table.remove(gifts, i)
+                renderGifts()
+            end
+        )
+    end
+
+    task.defer(function()
+        giftList.CanvasSize = UDim2.fromOffset(
+            0,
+            giftLayout.AbsoluteContentSize.Y + 8
+        )
+    end)
+end
+
+btn(
+    giftsPage,
+    "Create Local Gift",
+    UDim2.fromOffset(155, 38),
+    UDim2.fromOffset(0, 158),
+    C.pink,
+    function()
+        local name = giftName.Text
+
+        if name == "" then
+            name = "Mystery Gift"
+        end
+
+        local recipient = giftRecipient.Text
+
+        if recipient == "" then
+            recipient = "Not specified"
+        end
+
+        table.insert(gifts, {
+            name = name,
+            recipient = recipient
+        })
+
+        giftName.Text = ""
+        giftRecipient.Text = ""
+
+        renderGifts()
+        status.Text = "LOCAL GIFT CREATED"
+    end
+)
+
+-- Diamond page
+
+pageTitle(
+    diamondsPage,
+    "Diamond Display",
+    "Changes the number shown in this overlay only."
+)
+
+local diamondBox = input(
+    diamondsPage,
+    "Enter displayed diamond amount",
+    UDim2.fromOffset(260, 42),
+    UDim2.fromOffset(0, 75),
+    tostring(fakeDiamonds)
+)
+
+local diamondPreview = text(
+    diamondsPage,
+    "💎  404,000",
+    UDim2.new(1, 0, 0, 55),
+    UDim2.fromOffset(0, 135),
+    26,
+    C.blue
+)
+
+local function formatNumber(n)
+    local s = tostring(math.floor(n))
+    local formatted = s
+
+    while true do
+        local result, count = string.gsub(
+            formatted,
+            "^(-?%d+)(%d%d%d)",
+            "%1,%2"
+        )
+
+        formatted = result
+
+        if count == 0 then
+            break
+        end
+    end
+
+    return formatted
+end
+
+btn(
+    diamondsPage,
+    "Apply Display Amount",
+    UDim2.fromOffset(190, 40),
+    UDim2.fromOffset(0, 205),
+    C.blue,
+    function()
+        local n = tonumber(diamondBox.Text)
+
+        if not n or n < 0 then
+            diamondPreview.Text = "Enter a valid positive number"
+            diamondPreview.TextColor3 = C.red
+            return
+        end
+
+        fakeDiamonds = math.floor(n)
+
+        diamondPreview.Text = "💎  " .. formatNumber(fakeDiamonds)
+        diamondPreview.TextColor3 = C.blue
+
+        diamondHeader.Text = "💎  " .. formatNumber(fakeDiamonds)
+
+        status.Text = "DISPLAY UPDATED"
+    end
+)
+
+btn(
+    diamondsPage,
+    "Reset Display",
+    UDim2.fromOffset(140, 40),
+    UDim2.fromOffset(202, 205),
+    C.purple,
+    function()
+        fakeDiamonds = 404000
+
+        diamondBox.Text = tostring(fakeDiamonds)
+
+        diamondPreview.Text = "💎  " .. formatNumber(fakeDiamonds)
+        diamondHeader.Text = "💎  " .. formatNumber(fakeDiamonds)
+    end
+)
+
+text(
+    diamondsPage,
+    "This does not change your real PS99 diamond balance.",
+    UDim2.new(1, 0, 0, 35),
+    UDim2.fromOffset(0, 265),
+    11,
+    C.muted
+)
+
+-- Bottom note and keyboard toggle
+
+local footer = text(
+    main,
+    "VISUAL SIMULATOR • LOCAL ONLY",
+    UDim2.fromOffset(260, 18),
+    UDim2.new(1, -275, 1, -22),
+    9,
+    C.muted,
+    Enum.TextXAlignment.Right
+)
+
+UserInputService.InputBegan:Connect(function(key, processed)
+    if processed then
+        return
+    end
+
+    if key.KeyCode == Enum.KeyCode.RightShift then
+        main.Visible = not main.Visible
+    end
+end)
+
+renderInventory()
+renderCatalog()
+renderGifts()
+show("Inventory")
+
+print("[PS99 Visual Overlay] Loaded. Press RightShift to toggle.")
